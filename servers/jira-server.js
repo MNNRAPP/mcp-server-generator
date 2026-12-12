@@ -1,13 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import https from "https";
-
-const agent = new https.Agent({
-  rejectUnauthorized: false,
-});
-
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 
 // Create an MCP server for Jira integration
 const server = new McpServer({
@@ -52,7 +45,7 @@ async function jiraRequest(endpoint, method = "GET", body = null) {
   }
 
   try {
-    const response = await fetch(url, { ...options, agent });
+    const response = await fetch(url, options);
     const data = await response.json();
     if (!response.ok) {
       throw new Error(
