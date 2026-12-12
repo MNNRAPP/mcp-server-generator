@@ -2,16 +2,11 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import fetch from 'node-fetch';
-import https from 'https';
 
 const server = new McpServer({
   name: 'Weather Server',
   version: '1.0.0',
   description: 'MCP server to fetch weather data from OpenWeatherMap API'
-});
-
-const agent = new https.Agent({
-  rejectUnauthorized: false
 });
 
 /**
@@ -67,7 +62,7 @@ server.tool(
         location
       )}&units=${units}&appid=${apiKey}`;
 
-      const response = await fetch(url, { agent });
+      const response = await fetch(url);
 
       if (!response.ok) {
         const errorData = await response.text();
@@ -161,7 +156,7 @@ server.tool(
         location
       )}&units=${units}&appid=${apiKey}`;
 
-      const response = await fetch(url, { agent });
+      const response = await fetch(url);
 
       if (!response.ok) {
         const errorData = await response.text();
@@ -260,7 +255,7 @@ server.tool(
         query
       )}&limit=${limit}&appid=${apiKey}`;
 
-      const response = await fetch(url, { agent });
+      const response = await fetch(url);
 
       if (!response.ok) {
         const errorData = await response.text();
