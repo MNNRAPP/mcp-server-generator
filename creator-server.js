@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs/promises';
 import { z } from 'zod';
@@ -33,7 +33,26 @@ const server = new McpServer({
   description: 'Create custom MCP servers with AI assistance'
 });
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
+
+// Registry packages only: optional scope, a name, and an optional version, range or dist-tag.
+// Characters that a shell, npm option parsing, or a git/URL/file spec would need are not allowed.
+const NPM_PACKAGE_SPEC =
+  /^((?:@[a-z0-9][a-z0-9._-]*\/)?[a-zA-Z0-9][a-zA-Z0-9._-]*)(?:@([0-9A-Za-z.^~*+-]+))?$/;
+
+function parsePackageSpec(spec) {
+  const match = NPM_PACKAGE_SPEC.exec(spec);
+  return match ? { name: match[1], spec } : null;
+}
+
+function runNpm(args, cwd) {
+  if (process.platform === 'win32') {
+    // npm is a .cmd shim on Windows, which Node only starts through a shell.
+    const npmCli = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
+    return execFileAsync(process.execPath, [npmCli, ...args], { cwd, shell: false });
+  }
+  return execFileAsync('npm', args, { cwd, shell: false });
+}
 
 server.prompt('system prompt', {}, () => ({
   messages: [
@@ -669,6 +688,22 @@ server.tool(
         };
       }
 
+      const packages = dependencies.map(parsePackageSpec);
+      const rejected = dependencies.filter((dep, index) => !packages[index]);
+      if (rejected.length > 0) {
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `Error: These entries are not valid npm registry package names (optionally with @version): ${rejected
+                .map((dep) => JSON.stringify(dep))
+                .join(', ')}. Nothing was installed.`
+            }
+          ],
+          isError: true
+        };
+      }
+
       const projectDir = CURRENT_DIR;
 
       const packageJsonPath = path.join(projectDir, 'package.json');
@@ -697,9 +732,9 @@ server.tool(
         packageJson.devDependencies = {};
       }
 
-      const missingDependencies = dependencies.filter(
-        (dep) => !packageJson.dependencies[dep.split('@')[0]]
-      );
+      const missingDependencies = packages
+        .filter((pkg) => !packageJson.dependencies[pkg.name])
+        .map((pkg) => pkg.spec);
 
       if (missingDependencies.length === 0) {
         return {
@@ -715,15 +750,7 @@ server.tool(
       const dependencyString = missingDependencies.join(' ');
 
       try {
-        const originalDir = process.cwd();
-        process.chdir(projectDir);
-
-        const { stdout, stderr } = await execAsync(`npm install ${dependencyString} --save`);
-
-        if (stderr && !stderr.includes('npm WARN')) {
-        }
-
-        process.chdir(originalDir);
+        await runNpm(['install', '--save', '--ignore-scripts', ...missingDependencies], projectDir);
 
         const updatedPackageJsonContent = await fs.readFile(packageJsonPath, 'utf-8');
         const updatedPackageJson = JSON.parse(updatedPackageJsonContent);
@@ -743,13 +770,6 @@ server.tool(
           ]
         };
       } catch (installError) {
-        try {
-          const currentDir = process.cwd();
-          if (currentDir !== originalDir) {
-            process.chdir(originalDir);
-          }
-        } catch (cdErr) {}
-
         return {
           content: [
             {
