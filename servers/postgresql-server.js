@@ -3,21 +3,43 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import fs from 'node:fs';
+import net from 'node:net';
 import pkg from 'pg';
 const { Pool } = pkg;
 
 // PostgreSQL connection pool
 let pool = null;
 
+// Traffic to these hosts never leaves the machine, so TLS is not required.
+function isLocalHost(host) {
+  if (host.startsWith('/')) return true;
+  if (host === 'localhost' || host === '::1') return true;
+  return net.isIPv4(host) && host.split('.')[0] === '127';
+}
+
+// Remote sessions must use TLS with a verified server certificate, otherwise
+// the password, SQL text and result rows are exposed to anyone on the path.
+function sslOptions(host) {
+  if (isLocalHost(host)) return undefined;
+  const ssl = { rejectUnauthorized: true };
+  if (process.env.POSTGRES_SSL_CA) {
+    ssl.ca = fs.readFileSync(process.env.POSTGRES_SSL_CA, 'utf8');
+  }
+  return ssl;
+}
+
 // Initialize database connection
 function initializePool() {
   if (!pool) {
+    const host = process.env.POSTGRES_HOST || 'localhost';
     pool = new Pool({
       user: process.env.POSTGRES_USER,
-      host: process.env.POSTGRES_HOST || 'localhost',
+      host,
       database: process.env.POSTGRES_DATABASE,
       password: process.env.POSTGRES_PASSWORD,
       port: parseInt(process.env.POSTGRES_PORT || '5432'),
+      ssl: sslOptions(host),
       max: 10,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 2000,
